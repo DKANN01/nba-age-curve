@@ -61,12 +61,20 @@ Eligible pairs at these thresholds:
 
 | horizon | pairs | players |
 |---|---|---|
-| h=1 | 13,473 | 2,202 |
-| h=3 | 9,371 | 1,686 |
-| h=5 | 6,190 | 1,312 |
+| h=1 | 11,406 | 2,002 |
+| h=3 | 7,566 | 1,418 |
+| h=5 | 4,892 | 1,057 |
 
 Careers are short — median 4 seasons, p75 = 10 — so eligibility is the binding
 constraint, not compute.
+
+The gap rule costs more than the span rule alone suggests, because career year
+counts from the true debut and a missed season leaves a real hole in the index.
+Counting only career length would claim 9,371 pairs at h=3; requiring the four
+seasons to be genuinely consecutive removes 19% of those. The loss grows with
+horizon, so the h=5 secondary endpoint rests on a visibly thinner and somewhat
+healthier subset of careers — a selection effect to note when reporting it, not
+one to correct away.
 
 ---
 
@@ -77,13 +85,13 @@ career offers up to ~18 eligible cutoffs that share an anchor, a career and
 largely the same comparison set. Treating those as independent observations
 would overstate precision badly.
 
-From the 1,686 players eligible at h=3, drawn once under the master seed:
+From the 1,418 players eligible at h=3, drawn once under the master seed:
 
 | split | players | use |
 |---|---|---|
 | **TUNE** | 600 | grid search for Q3. Read as often as needed. |
 | **TEST** | 300 | Q1 and Q2. Read **once**, at the end. |
-| unused | remainder | held in reserve; not touched |
+| RESERVE | 518 | held back; not touched |
 
 Within each sampled player, draw **up to 3 cutoffs** uniformly from that
 player's eligible set, without replacement. Multiple cutoffs per player are
@@ -259,4 +267,4 @@ the affected result is reported.
 
 | date | deviation | reason |
 |---|---|---|
-| — | none yet | — |
+| 2026-11-29 | §3 eligibility counts corrected: h=1 13,473→11,406 pairs, h=3 9,371→7,566, h=5 6,190→4,892. §4 reserve 786→518. | The original table came from a scratch probe that derived pair counts from career length, which assumes seasons are contiguous. They are not: career year counts from the true debut, so a missed season leaves a gap, and §3's own gap rule disqualifies pairs spanning one. The implemented builder enforces that rule; the table did not. No design parameter changed — 600/300 still fits with 518 spare — and the correction was made before any prediction was computed. |

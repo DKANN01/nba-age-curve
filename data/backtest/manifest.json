@@ -1,0 +1,21 @@
+{
+  "master_seed": 20261119,
+  "min_cutoff": 3,
+  "primary_horizons": [
+    1,
+    2,
+    3
+  ],
+  "cutoffs_per_player": 3,
+  "eligible_pairs": 7566,
+  "eligible_players": 1418,
+  "split_sizes": {
+    "TUNE": 600,
+    "RESERVE": 518,
+    "TEST": 300
+  },
+  "sampled_rows": {
+    "TUNE": 1575,
+    "TEST": 772
+  }
+}

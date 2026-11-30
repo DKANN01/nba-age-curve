@@ -4,12 +4,24 @@ Step 1 of the protocol in ``docs/backtest-preregistration.md``. Produces three
 artifacts under ``data/backtest/`` and nothing else -- no predictions, no
 scoring, no reading of the held-out split.
 
-A ``(player, cutoff)`` pair is eligible when the player has an *observed*
-season at the cutoff and at every scored horizon after it. Career year counts
-from the true professional debut, so a missed season leaves a genuine gap in
-the index rather than being closed up; a pair spanning such a gap is dropped
-rather than interpolated, because the projection only differences across
-consecutive years and would silently decline to produce the missing step.
+A ``(player, cutoff)`` pair is eligible when the player has *observed* seasons
+at every scored horizon after the cutoff and at the two seasons before it.
+Career year counts from the true professional debut, so a missed season leaves
+a genuine gap in the index rather than being closed up; a pair spanning such a
+gap is dropped rather than interpolated, because the projection only
+differences across consecutive years and would silently decline to produce the
+missing step.
+
+The backward requirement exists for the multi-season anchor arm, and is imposed
+on every arm including those that do not need it -- letting the single-season
+arms run on a larger sample would confound the anchor comparison with a sample
+difference.
+
+Re-running this after the split is committed preserves the stored
+player-to-split assignment instead of redrawing it. Once anything has been
+learned from the data, a fresh draw is no longer independent of it, so a
+tightened eligibility rule is allowed to shrink the splits but never to
+reshuffle them.
 """
 
 from __future__ import annotations
@@ -31,6 +43,10 @@ MIN_CUTOFF = 3
 
 #: Horizons the primary endpoint averages over. All must be observed.
 PRIMARY_HORIZONS = (1, 2, 3)
+
+#: Seasons before the cutoff that must also be observed, for the Marcel-style
+#: anchor's 5/4/3 weighted average over ``c``, ``c-1``, ``c-2``.
+LOOKBACK = 2
 
 #: Reported as secondary. Availability is recorded, not required.
 ALL_HORIZONS = (1, 2, 3, 4, 5)
@@ -56,6 +72,8 @@ def eligible_pairs(df: pd.DataFrame) -> pd.DataFrame:
         for cutoff in sorted(s for s in seasons if s >= MIN_CUTOFF):
             if not all(cutoff + h in seasons for h in PRIMARY_HORIZONS):
                 continue
+            if not all(cutoff - b in seasons for b in range(1, LOOKBACK + 1)):
+                continue
             rows.append(
                 {
                     "PLAYER_ID": player_id,
@@ -72,8 +90,28 @@ def eligible_pairs(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def assign_splits(players: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
-    """Partition players into TUNE, TEST and an untouched reserve."""
+def assign_splits(
+    players: np.ndarray, rng: np.random.Generator, committed: Path | None = None
+) -> pd.DataFrame:
+    """Partition players into TUNE, TEST and an untouched reserve.
+
+    If a committed assignment exists it is reused verbatim, narrowed to the
+    players that are still eligible. A later rule change may therefore shrink
+    a split but can never move a player between splits, which is what keeps
+    the held-out set honest: a redraw made after looking at the data would no
+    longer be independent of it.
+    """
+    if committed is not None and committed.exists():
+        stored = pd.read_parquet(committed)
+        missing = set(players) - set(stored["PLAYER_ID"])
+        if missing:
+            raise ValueError(
+                f"{len(missing)} newly eligible players are absent from the "
+                f"committed split at {committed}. Eligibility rules may only "
+                "be tightened, never loosened, once the split is frozen."
+            )
+        return stored[stored["PLAYER_ID"].isin(players)].reset_index(drop=True)
+
     if len(players) < N_TUNE + N_TEST:
         raise ValueError(
             f"Only {len(players)} eligible players, need at least "
@@ -104,8 +142,17 @@ def draw_cutoffs(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
+    parser.add_argument(
+        "--splits",
+        type=Path,
+        default=OUT_DIR / "splits.parquet",
+        help="Committed split to reuse. Pass a nonexistent path to draw fresh.",
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+
+    # Checked before the writes below, which may overwrite this very file.
+    reused_split = args.splits.exists()
 
     df = load_player_seasons()
     pairs = eligible_pairs(df)
@@ -114,7 +161,7 @@ def main() -> None:
     # One generator, drawn from in a fixed order, so the whole thing replays
     # from the seed alone.
     rng = np.random.default_rng(MASTER_SEED)
-    splits = assign_splits(players, rng)
+    splits = assign_splits(players, rng, committed=args.splits)
     sample = draw_cutoffs(pairs, splits, rng)
 
     pairs.to_parquet(args.out / "eligible_pairs.parquet", index=False)
@@ -125,6 +172,8 @@ def main() -> None:
         "master_seed": MASTER_SEED,
         "min_cutoff": MIN_CUTOFF,
         "primary_horizons": list(PRIMARY_HORIZONS),
+        "lookback": LOOKBACK,
+        "split_reused_from": str(args.splits) if reused_split else None,
         "cutoffs_per_player": CUTOFFS_PER_PLAYER,
         "eligible_pairs": int(len(pairs)),
         "eligible_players": int(len(players)),

@@ -6,16 +6,18 @@
     2,
     3
   ],
+  "lookback": 2,
+  "split_reused_from": "data/backtest/splits.parquet",
   "cutoffs_per_player": 3,
-  "eligible_pairs": 7566,
-  "eligible_players": 1418,
+  "eligible_pairs": 7138,
+  "eligible_players": 1335,
   "split_sizes": {
-    "TUNE": 600,
-    "RESERVE": 518,
-    "TEST": 300
+    "TUNE": 562,
+    "RESERVE": 493,
+    "TEST": 280
   },
   "sampled_rows": {
-    "TUNE": 1575,
-    "TEST": 772
+    "TUNE": 1486,
+    "TEST": 722
   }
 }

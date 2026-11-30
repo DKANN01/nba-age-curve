@@ -3,44 +3,69 @@
 **Status:** written before any evaluation code was run. No outcome in this
 document has been observed. Deviations go in the log at the bottom.
 
-**Frozen against commit:** `405a718`
+**Revision 2**, 2026-11-29. Supersedes revision 1 (commit `019fa0d`). The
+substantive change is that the benchmark is no longer a league-average aging
+curve but a Marcel-style regressed multi-season average, and the anchor is
+promoted from a nuisance constant to a treatment arm. Rationale in §14. No
+prediction had been computed and TEST had not been read when this revision was
+written.
+
+**Frozen against commit:** `e65c3e0`
 **Master seed:** `20261119`
 
 ---
 
 ## 1. What is being asked
 
-1. Does any of the three comparison methods predict future performance better
-   than a null that ignores similarity?
-2. If more than one does, is any of them reliably better than the others?
-3. What are the best settings for each (`k`, `ε`, `min_support`)?
+1. **Does any of the three comparison methods beat a competent benchmark?**
+   Not a strawman — the benchmark is the one this problem's own literature
+   settled on (§5).
+2. **If more than one does, which is best?** Answered as a *set* of
+   statistically indistinguishable methods, not a point ranking (§8).
+3. **What are the best settings for each** (`k`, `ε`, `min_support`, and the
+   benchmark's shrinkage constant)?
+4. **Where does any accuracy come from — the matcher or the anchor?** This is
+   new in revision 2 and is the question most likely to produce an actionable
+   answer (§4, §8).
 
-Question 3 is answered **first**, on players who are never used for questions
-1 and 2. Reporting a p-value from the same data used to pick `k` would report
-the maximum over a grid as though it were a single pre-specified test.
+Question 3 is answered **first**, on players never used for 1, 2 or 4.
+Reporting a p-value from the data used to pick `k` would report the maximum
+over a grid as a single pre-specified test.
 
 ---
 
 ## 2. What is actually being tested
 
-Each method produces a path of *changes*, not levels. For a player `i` with
-cutoff season `c`, the forecast at horizon `h` is
+Each method produces a path of *changes*. For player `i` with cutoff `c`, the
+forecast at horizon `h` is
 
 ```
-ŷ(i, c+h) = y(i, c) + Σ(j=1..h) Δ̄(j)
+ŷ(i, c+h) = base(i, c) + Σ(j=1..h) Δ̄(j)
 ```
 
-where `Δ̄(j)` is the inverse-distance-weighted mean of the comparison players'
-year-over-year changes at career year `c+j`.
+Revision 1 asserted that `base(i, c)` is the player's own observed value,
+identical across all arms, contributing no error and cancelling in every paired
+comparison — and concluded that the dashboard's anchor-override was out of
+scope.
 
-The anchor `y(i, c)` is the player's own observed value and is **identical
-across all methods and baselines**. It contributes no error of its own and
-cancels in any paired comparison. Everything below therefore tests the
-estimated deltas and nothing else.
+**That reasoning was wrong, and in an interesting way.** It is true that a
+*common* anchor cancels. It does not follow that the anchor is irrelevant,
+because the anchor need not be a single observed season. The shipped methods
+anchor on one season, so they inherit that season's noise in full, permanently,
+at every horizon. A benchmark that anchors on a regressed multi-season average
+can beat all three methods without knowing anything about similarity. If that
+happens, the finding is about the architecture, not the matcher.
 
-This also means the anchor-override feature in the dashboard is out of scope.
-It changes the level by construction and has no effect on the quantity under
-test.
+So revision 2 factorises the forecast into its two independent parts:
+
+| part | what it supplies | arms |
+|---|---|---|
+| **anchor** `base(i, c)` | the level the path departs from | 2 (§4) |
+| **delta source** `Δ̄(j)` | the shape of the path | 5 (§5) |
+
+The two are computationally independent: the matchers never see the anchor, so
+all 10 arms come from the same three matcher calls per pair. The factorial is
+nearly free.
 
 ---
 
@@ -52,80 +77,136 @@ no missing values.
 A `(player, cutoff)` pair is eligible when:
 
 - `c ≥ 3`. Below three seasons the career centroid is too thin to be a profile.
-- The player has observed seasons at every one of `c+1 … c+h` for the horizons
-  being scored. Gap seasons disqualify the pair rather than being interpolated.
-- The player is not left-censored past the window, i.e. `match_*` does not
-  raise `TargetNotComparable`.
+- **Forward:** observed seasons at every one of `c+1 … c+3`.
+- **Backward:** observed seasons at `c-2, c-1, c`. New in revision 2, required
+  by the multi-season anchor.
+- Gap seasons disqualify a pair rather than being interpolated, in both
+  directions.
+- `match_*` does not raise `TargetNotComparable`.
 
-Eligible pairs at these thresholds:
+The backward requirement is imposed on *every* arm, including the
+single-season-anchor arms that do not need it. Letting the one-season arms run
+on a larger sample would confound the anchor comparison with a sample
+difference. Identical cells for every arm is the point.
 
-| horizon | pairs | players |
+Measured eligibility:
+
+| rule | pairs | players |
 |---|---|---|
-| h=1 | 11,406 | 2,002 |
-| h=3 | 7,566 | 1,418 |
-| h=5 | 4,892 | 1,057 |
+| forward h=3 only (revision 1) | 7,566 | 1,418 |
+| **forward h=3 + backward (revision 2)** | **7,138** | **1,335** |
+
+The backward rule is cheap because `c ≥ 3` already implies the career is three
+years old; it only bites on players with a gap just behind the cutoff or a
+left-censored start. For reference, under forward-only rules: h=1 gives 11,406
+pairs / 2,002 players, h=5 gives 4,892 / 1,057.
 
 Careers are short — median 4 seasons, p75 = 10 — so eligibility is the binding
 constraint, not compute.
 
-The gap rule costs more than the span rule alone suggests, because career year
-counts from the true debut and a missed season leaves a real hole in the index.
-Counting only career length would claim 9,371 pairs at h=3; requiring the four
-seasons to be genuinely consecutive removes 19% of those. The loss grows with
-horizon, so the h=5 secondary endpoint rests on a visibly thinner and somewhat
-healthier subset of careers — a selection effect to note when reporting it, not
-one to correct away.
-
----
-
-## 4. Sampling and splits
+### Sampling and splits
 
 **The unit of clustering is the player, not the player-season.** A single long
-career offers up to ~18 eligible cutoffs that share an anchor, a career and
-largely the same comparison set. Treating those as independent observations
-would overstate precision badly.
+career offers up to 18 eligible cutoffs sharing an anchor, a career and largely
+the same comparison set. Treating those as independent would overstate
+precision badly. Every standard error, test and bootstrap below resamples
+**players**.
 
-From the 1,418 players eligible at h=3, drawn once under the master seed:
+The split was drawn once under the master seed from the 1,418 players eligible
+under revision 1's rules, and is **committed to version control** at
+`data/backtest/splits.parquet`. Revision 2's backward rule narrows it:
 
-| split | players | use |
-|---|---|---|
-| **TUNE** | 600 | grid search for Q3. Read as often as needed. |
-| **TEST** | 300 | Q1 and Q2. Read **once**, at the end. |
-| RESERVE | 518 | held back; not touched |
+| split | rev 1 players | rev 2 players | rev 2 pairs | use |
+|---|---|---|---|---|
+| **TUNE** | 600 | 562 | 3,053 | Q3 grid. Read freely. |
+| **TEST** | 300 | 280 | 1,445 | Q1, Q2, Q4. Read **once**, at the end. |
+| RESERVE | 518 | 493 | 2,640 | held back; not touched |
 
-Within each sampled player, draw **up to 3 cutoffs** uniformly from that
-player's eligible set, without replacement. Multiple cutoffs per player are
-kept for efficiency but never counted as independent — every standard error,
-test and bootstrap resamples **players**.
+The assignment is **reused verbatim**, never redrawn. A tightened rule may
+shrink a split but must not move a player between splits: a redraw made after
+anything has been learned from the data is no longer independent of it. The
+builder enforces this, and refuses to run if a newly eligible player has no
+committed assignment. Verified after the rebuild: 0 players changed split, 83
+dropped.
+
+Within each sampled player, **up to 3 cutoffs** are drawn uniformly without
+replacement, giving 1,486 TUNE and 722 TEST rows. Extra cutoffs buy precision
+cheaply but are never counted as independent observations.
 
 TEST is not to be loaded until the tuning grid is finalised and committed.
 
+The gap rule costs more than career length alone suggests, because career year
+counts from the true debut and a missed season leaves a real hole. Counting
+only career length would claim 9,371 pairs at h=3; requiring genuine
+consecutiveness removes 19%, and the loss grows with horizon (26% at h=5). The
+h=5 secondary endpoint therefore rests on a thinner and healthier subset of
+careers — a selection effect to note when reporting it, not to correct away.
+
 ---
 
-## 5. Methods and baselines
+## 4. Anchor arms
 
-Under test, all from `nba_age_curve.similarity`:
+**A1 — single season.** `base = y(i, c)`. What all three methods ship with.
 
-- **Standard k-NN** — career averages over the window, PCA refit per query.
-- **Centroid k-NN** — global season-level PCA, player centroids.
-- **ε-neighborhood** — same centroids, fixed radius.
+**A2 — regressed weighted average (Marcel-style).**
 
-Baselines, both built with the same delta-accumulation machinery so that the
-comparison set is the only thing that differs:
+```
+base = (5·y(i,c) + 4·y(i,c-1) + 3·y(i,c-2) + m·μ(c)) / (12 + m)
+```
 
-- **B0 persistence** — `ŷ = y(i, c)`. All deltas zero.
-- **B1 league aging curve** — deltas are the unweighted league-mean change at
-  each career year, computed over all players who have that transition. This
-  is the real null: it is the same model with the weights spread uniformly
-  over the whole pool instead of concentrated on neighbors.
+`μ(c)` is the mean of the metric across all player-seasons at career year `c`,
+**excluding player `i`**. `m` is a shrinkage constant in season-equivalents,
+tuned on TUNE over `{0, 1, 2, 4, 8}`; `m = 0` is a pure weighted average with no
+regression to the mean and is retained as an informative setting.
 
-**B1 is the primary null.** Beating B0 shows only that players change with age,
-which is not in dispute. Beating B1 is the claim that *these particular
-comparisons* carry information.
+The 5/4/3 weights are taken from Marcel unchanged rather than tuned, so that A2
+is a fixed pre-specified benchmark and not a third thing being optimised. The
+one free parameter is `m`.
 
-B1 must be computed with the target player excluded from the league mean, for
-the same reason the matchers exclude the target from its own neighbor set
-(verified: `similarity.py:138` and `similarity.py:238`).
+Minutes-dependent shrinkage — scaling `m` by playing time, as Marcel does with
+plate appearances — is **not** in the primary specification. It is reported as a
+sensitivity analysis only, because it adds a second free parameter to what is
+supposed to be a fixed benchmark.
+
+Note that A2 is not strictly a generalisation of A1: with fixed weights, A1 is
+not a special case of A2 for any `m`. Anchor contrasts are therefore treated as
+non-nested (§8).
+
+---
+
+## 5. Delta-source arms
+
+Three under test, all from `nba_age_curve.similarity`:
+
+- **standard** — career averages over the window, PCA refit per query.
+- **centroid** — global season-level PCA, player centroids.
+- **epsilon** — same centroids, fixed radius.
+
+Two reference sources, built with the same delta-accumulation machinery:
+
+- **zero** — all deltas zero. The path is flat.
+- **league** — unweighted league-mean change at each career year, over all
+  players with that transition, **excluding the target**. This is the three
+  methods with their weights spread uniformly over the whole pool.
+
+### The named cells
+
+| | zero | league | standard / centroid / epsilon |
+|---|---|---|---|
+| **A1** single season | persistence | revision 1's null | **the three methods as shipped** |
+| **A2** regressed average | regressed average, no aging | **Marcel — primary benchmark** | methods with a better anchor |
+
+**Marcel (A2 × league) is the primary benchmark.** The reason is empirical, not
+aesthetic: this problem is the basketball analogue of baseball player
+projection, where nearest-neighbour comparable systems — PECOTA (Silver, 2003)
+being the direct ancestor of what is implemented here — repeatedly failed to
+clearly beat Marcel, a deliberately crude 3-year regressed average. A system
+that cannot beat it has not demonstrated anything. Revision 1's null (A1 ×
+league) is retained as a secondary reference, because beating it is a strictly
+weaker claim.
+
+Target exclusion is verified for the matchers at `similarity.py:138` and
+`similarity.py:238`, and must be implemented for `league` and for `μ(c)`.
 
 ---
 
@@ -134,137 +215,255 @@ the same reason the matchers exclude the target from its own neighbor set
 **Primary endpoint.** Mean absolute error on `ws`, averaged over h ∈ {1,2,3}.
 One metric, one horizon window, fixed in advance.
 
-**Secondary, reported but not used for any accept/reject decision.** MAE at
-each of h = 1…5 separately; RMSE on the same; the primary endpoint recomputed
-on `ws_per_48`.
+**Secondary, no accept/reject role.** MAE at each h = 1…5 separately; mean
+squared error on the same (also required by §8's nested tests); the primary
+endpoint recomputed on `ws_per_48`; MASE.
 
-`ws` is the primary despite scaling with minutes played, because it is the
-dashboard's default and the quantity a reader will act on. `ws_per_48` is
-carried as a secondary precisely because it does not have that scaling, and a
-disagreement between the two is itself worth reporting.
+`ws` is primary despite scaling with minutes played, because it is the
+dashboard's default and the quantity a reader acts on. That scaling means MAE is
+mechanically larger for stars, so a raw MAE partly reports who is in the sample.
+Two guards: `ws_per_48` as a secondary, and **MASE** (Hyndman & Koehler, 2006)
+scaled by each player's own mean `|Δy|` over observed consecutive seasons at or
+before `c` — at least two such deltas always exist given §3's backward rule.
+Where that denominator is zero, the pooled median is substituted and the
+substitution counted.
+
+Results are additionally reported **stratified by anchor tercile**, since
+whether these methods help stars or journeymen more is a question a reader will
+have and it costs nothing to answer.
 
 ---
 
 ## 7. Common support
 
-Score only those `(player, cutoff, h)` cells where **all three methods and both
-baselines** produce a value.
+Score only those `(player, cutoff, h)` cells where **all ten arms** produce a
+value.
 
 This matters more than it looks. ε-neighborhood returns nothing when the radius
 is empty, and every method truncates its path once too few comparison players
 remain. Those abstentions are not random — they concentrate on unusual players
 and late-career seasons, which are the hard cases. Without a common-support
-rule, a method that quietly declines the hard cases would post a better MAE for
+rule, a method that quietly declines the hard cases posts a better MAE for
 having attempted less.
 
-Report, alongside the main results, the **attempt rate** of each method: the
-fraction of eligible cells it would have scored before intersection. A method
-that wins on common support while attempting far fewer cells has bought its
-accuracy with coverage, and the write-up must say so.
+Report the **attempt rate** of each arm: the fraction of eligible cells it would
+have scored before intersection. An arm that wins on common support while
+attempting far fewer cells has bought its accuracy with coverage, and the
+write-up must say so.
 
 ---
 
 ## 8. Hypotheses and tests
 
-All tests operate on **player-level mean loss**: collapse each player's cells
-to one number, then test across the 300 TEST players.
+All tests operate on **player-level mean loss**: collapse each player's cells to
+one number, then test across TEST players. The unit of clustering is the player
+throughout — one career supplies up to 18 cutoffs sharing an anchor, a career
+and largely the same comparison set.
 
-**Q1 — does any method beat the null?**
+### Q1 — does any method beat the benchmark?
 
-> H₀: E[loss(method)] ≥ E[loss(B1)]  H₁: E[loss(method)] < E[loss(B1)]
+> H₀: E[loss(method)] ≥ E[loss(Marcel)]   H₁: E[loss(method)] < E[loss(Marcel)]
 
-One-sided Wilcoxon signed-rank on the per-player loss differential
-`loss(method) − loss(B1)`. Three tests, Holm-corrected at family-wise α = 0.05.
-Accompanied by a cluster bootstrap over players (10,000 resamples, percentile
-interval) for the MAE difference, which is the number actually reported.
+**Diebold–Mariano (1995)** on the per-player loss differential, with the
+**Harvey–Leybourne–Newbold (1997)** small-sample correction, variance clustered
+on player. One-sided. Three tests (the three A1 method arms, as shipped),
+**Holm-corrected** at family-wise α = 0.05.
 
-**Q2 — is any method better than the others?**
+Reported alongside, and the number actually quoted: the MAE difference with a
+**cluster bootstrap over players**, 10,000 resamples, percentile interval.
 
-Friedman test across the three methods on player-level means. If it rejects at
-α = 0.05, Holm-corrected pairwise Wilcoxon over the three pairs. If it does not
-reject, the finding is that the methods are indistinguishable at this sample
-size, and no pairwise claim is made.
+### The nested-contrast problem
 
-**Q3 — best settings.**
+Any contrast that changes **only the delta source** is nested: inverse-distance
+k-NN converges to the league mean as `k` grows to the pool size, so `league` is
+the limiting case of `standard`, `centroid` and `epsilon`. Under the null that
+similarity carries no signal, the methods still estimate the same quantity with
+extra noise, so their expected loss is strictly *higher*. A naive DM test is
+therefore **biased against the methods** and cannot distinguish "no signal" from
+"signal swamped by estimation variance."
 
-Grid on TUNE only: `k ∈ {3,5,8,10,15}`, `ε ∈ {0.3,0.5,0.75,1.0,1.5}`,
-`min_support ∈ {1,2,3}`. Select by primary-endpoint MAE. `k` applies to the two
-k-NN methods, `ε` to the radius method, `min_support` to all three. Ties within
-one bootstrap standard error are broken toward the more conservative setting
-(larger `min_support`, smaller `k`).
+For every delta-source contrast, the **Clark–West (2007)** adjustment is
+reported. CW is derived for squared-error loss, so these specific contrasts are
+reported on MSE in addition to the primary MAE. Where DM-on-MAE and CW-on-MSE
+disagree, both are reported and the disagreement is the finding.
+
+Anchor contrasts (A1 vs A2) are non-nested under §4's fixed weights and need no
+adjustment.
+
+### Q2 — which method is best?
+
+**Hansen, Lunde & Nason (2011) Model Confidence Set** over all ten arms, range
+statistic, cluster bootstrap over players, 10,000 resamples, α = 0.10. MCS
+returns the set of arms that cannot be distinguished as best while controlling
+for having searched over many — which is exactly the data-snooping problem a
+sequence of pairwise tests creates.
+
+Pre-committed expectation: with ~280 clusters and three variants of one
+underlying idea, the MCS very likely contains all three methods. If so, the
+answer to "which is best" is **"the data cannot say"**, stated plainly, rather
+than a ranking read off decimal places. A point ranking will not be reported
+outside the MCS.
+
+### Q4 — matcher or anchor?
+
+Two pre-specified marginal contrasts on player-level loss, each with a cluster
+bootstrap interval:
+
+- **anchor main effect** — mean loss over A2 arms minus over A1 arms.
+- **matcher main effect** — mean loss over {standard, centroid, epsilon} minus
+  over {league}.
+- **interaction** — whether the matcher effect differs by anchor, i.e. whether a
+  better anchor makes similarity more or less useful.
+
+If the anchor main effect dominates the matcher main effect, the recommendation
+is architectural: change what the projection departs from, not how it finds
+comps. That would also retrospectively justify the dashboard's manual-override
+feature as more than a convenience.
+
+### Q3 — best settings
+
+Grid on TUNE only. `k ∈ {3,5,8,10,15}` for the two k-NN methods;
+`ε ∈ {0.3,0.5,0.75,1.0,1.5}` for the radius method; `min_support ∈ {1,2,3}` for
+all three; `m ∈ {0,1,2,4,8}` for A2. Select by primary-endpoint MAE.
+
+Ties are broken by the **one-standard-error rule**: among settings within one
+cluster-bootstrap standard error of the best, take the most conservative
+(larger `min_support`, smaller `k`, larger `m`). This is the standard guard
+against selecting a grid maximum that is mostly noise.
 
 ---
 
 ## 9. Power
 
-With 300 clusters, a paired test detects an effect of roughly **0.16 SD** at
-80% power, α = 0.05 two-sided.
+With ~280 clusters a paired test detects roughly **0.17 SD** at 80% power,
+α = 0.05 two-sided — essentially unchanged from the 300 clusters of revision 1.
 
-If the true edge over B1 is smaller than that, the correct outcome is a
-confidence interval containing zero. That is a result, not a failure, and will
-be reported as one. The pre-committed interpretation: an interval that excludes
-zero but whose upper bound is under 0.1 win shares of MAE improvement is
-statistically detectable and practically negligible, and will be described that
-way.
+If the true edge is smaller, the correct outcome is an interval containing zero.
+That is a result, not a failure. Pre-committed interpretation: an interval that
+excludes zero but whose upper bound is under **0.1 win shares** of MAE
+improvement is statistically detectable and practically negligible, and will be
+described that way.
+
+The nested-contrast bias of §8 means a null result against `league` arms is
+weak evidence of no signal. A null result against **Marcel** does not have that
+problem in the anchor dimension and is the more interpretable failure.
 
 ---
 
-## 10. Known leakage, declared rather than fixed
+## 10. Survivorship, declared as the estimand
+
+§3 requires observed seasons at `c+1 … c+3`. This **conditions on surviving
+three more years**, and it is not a technicality: it is the known central defect
+of delta-method aging curves. Players who decline get cut and never produce a
+`c+1` row, so the surviving sample systematically understates decline.
+
+The gap-rule finding is a symptom — 19% of pairs dropped at h=3, 26% at h=5,
+leaving a healthier subset each time.
+
+The estimand is therefore **accuracy conditional on playing three more
+seasons**, which is *not* what the dashboard implicitly promises when it draws a
+projection for a player who may be out of the league. This is reported under
+that label wherever results appear. Correcting it properly means modelling
+survival and inverse-probability-weighting, or jointly forecasting availability
+— a larger project, explicitly out of scope, and named as the main threat to
+external validity.
+
+---
+
+## 11. Known leakage, declared rather than fixed
 
 **The estimand is retrospective, not prospective.** Two distinct problems:
 
-1. The comparison pool contains players whose careers were still in progress at
-   the simulated forecast date. Projecting 1998 from a pool that includes
-   careers finishing in 2024 is not something a 1998 analyst could have done.
-2. The global season-level PCA (`fit_season_pca` over all 20,546 rows) is fit
-   on the entire panel, including the test player's own post-cutoff seasons.
+1. The comparison pool contains players whose careers were in progress at the
+   simulated forecast date. Projecting 1998 from a pool including careers
+   finishing in 2024 is not something a 1998 analyst could have done.
+2. The global season-level PCA (`fit_season_pca` over all 20,546 rows) is fit on
+   the entire panel, including the test player's own post-cutoff seasons.
 
-Problem 2 is asymmetric across the methods and is a genuine confound:
-`match_standard_knn` refits PCA on the window's career averages only
-(`similarity.py:169`), whereas `match_centroid_knn` and `match_epsilon` both
-read the globally-fit component space (`similarity.py:190`). **Standard k-NN is
-therefore less leaky than the other two**, and any Q2 result favouring centroid
-or ε must be read with that in mind. This will be stated wherever Q2 is
-reported.
+Problem 2 is asymmetric and is a genuine confound: `match_standard_knn` refits
+PCA on the window's career averages only (`similarity.py:169`), whereas
+`match_centroid_knn` and `match_epsilon` read the globally-fit space
+(`similarity.py:190`). **Standard k-NN is less leaky than the other two**, so
+any Q2 result favouring centroid or ε is partly an artifact of peeking. Stated
+wherever Q2 is reported.
 
-Making the design genuinely prospective means restricting each forecast to
-careers complete as of that date, which collapses the pool in the early years
-to the point of uselessness. The chosen estimand is: *does the comparison idea
-carry structural signal in this panel*, not *could you have traded on it live*.
+Because §8 answers Q2 with a confidence set rather than a ranking, this
+asymmetry is less damaging than it would be to a "centroid wins" headline — but
+it is the reason no ranking is reported outside the MCS.
 
----
-
-## 11. What would falsify the project's premise
-
-Stated now so it cannot be renegotiated later: if no method's bootstrap
-interval for MAE improvement over **B1** excludes zero at the primary endpoint,
-the conclusion is that similarity-based comparison adds nothing detectable
-beyond a league-average aging curve at this sample size. The dashboards remain
-useful as descriptive tools — "who did this player resemble" is a real question
-with a real answer — but the forward projection would not be supportable as a
-predictive claim, and the write-up would say so plainly.
+Genuine prospectivity means restricting each forecast to careers complete as of
+that date, which collapses the early-year pool to uselessness. Rolling-origin
+evaluation (Tashman, 2000) is the standard tool and is noted as the right next
+step, not adopted here.
 
 ---
 
-## 12. Analysis order
+## 12. What would falsify the project's premise
 
-1. Build the eligible-pair frame; freeze TUNE/TEST split to disk with the seed.
-2. Run the Q3 grid on TUNE. Commit the chosen settings.
-3. Compute predictions for all methods and baselines on TEST under those
-   settings.
-4. Apply common support; record attempt rates.
-5. Run Q1, then Q2.
-6. Write up, including every secondary endpoint regardless of direction.
+Stated now so it cannot be renegotiated later. If no method's bootstrap interval
+for MAE improvement over **Marcel** excludes zero at the primary endpoint, the
+conclusion is that similarity-based comparison adds nothing detectable beyond a
+regressed 3-year average at this sample size.
 
-Steps 3–5 are run exactly once.
+The dashboards remain useful as descriptive tools — "who did this player
+resemble" is a real question with a real answer — but the forward projection
+would not be supportable as a predictive claim, and the write-up would say so
+plainly.
+
+The sharpest possible adverse outcome is specifically anticipated: **Marcel
+beats all three shipped methods, and the Q4 anchor main effect is large while
+the matcher main effect is near zero.** That would mean the projection's error
+is dominated by anchoring on one noisy season. It is a publishable finding and a
+clear instruction for what to change.
 
 ---
 
-## 13. Deviation log
+## 13. Analysis order
+
+1. Rebuild the eligible-pair frame under §3's backward rule, **preserving the
+   committed player→split assignment** rather than redrawing it.
+2. Build the prediction harness: three matchers per pair, 10 arms assembled from
+   the cached deltas.
+3. Run the Q3 grid on TUNE. Commit the chosen settings.
+4. Compute predictions for all arms on TEST under those settings.
+5. Apply common support; record attempt rates.
+6. Run Q1, then Q4, then Q2.
+7. Write up, including every secondary endpoint regardless of direction.
+
+Steps 4–6 are run exactly once.
+
+---
+
+## 14. Why revision 2 exists
+
+Revision 1 would have produced a defensible but uninformative result. Three
+specific defects, found by asking what the established approach to this problem
+is rather than by inspecting the code:
+
+1. **The benchmark was too weak.** Persistence and a league-average aging curve
+   are both weaker than the standard benchmark in the field this method comes
+   from. Beating them is a low bar, and clearing a low bar would have been
+   reported as a success.
+2. **The nesting was unhandled.** `league` is the limiting case of the k-NN
+   methods, which makes the naive paired test biased against them. Revision 1
+   would have reported a conservative null as though it were neutral evidence.
+3. **The anchor was declared out of scope on a faulty argument.** A common
+   anchor cancels; that does not make the choice of anchor irrelevant. The
+   single-season anchor is plausibly the dominant error source, and revision 1
+   had no way to see it.
+
+Revision 2 also replaces ad-hoc Wilcoxon/Friedman testing with the standard
+forecast-comparison toolkit (DM/HLN, Clark–West, MCS), which handles
+multiplicity and nesting properly instead of approximately.
+
+---
+
+## 15. Deviation log
 
 Any departure from the above is recorded here with a date and a reason, before
 the affected result is reported.
 
 | date | deviation | reason |
 |---|---|---|
-| 2026-11-29 | §3 eligibility counts corrected: h=1 13,473→11,406 pairs, h=3 9,371→7,566, h=5 6,190→4,892. §4 reserve 786→518. | The original table came from a scratch probe that derived pair counts from career length, which assumes seasons are contiguous. They are not: career year counts from the true debut, so a missed season leaves a gap, and §3's own gap rule disqualifies pairs spanning one. The implemented builder enforces that rule; the table did not. No design parameter changed — 600/300 still fits with 518 spare — and the correction was made before any prediction was computed. |
+| 2026-11-29 | §3 eligibility counts corrected: h=1 13,473→11,406 pairs, h=3 9,371→7,566, h=5 6,190→4,892. Reserve 786→518. | The original table came from a scratch probe that derived pair counts from career length, which assumes seasons are contiguous. They are not: career year counts from the true debut, so a missed season leaves a gap, and §3's own gap rule disqualifies pairs spanning one. The implemented builder enforces that rule; the table did not. No design parameter changed, and the correction preceded any prediction. |
+| 2026-11-29 | **Revision 2**, a substantive redesign: Marcel replaces the league-average aging curve as primary benchmark; the anchor becomes a treatment arm giving a 2×5 factorial; DM/HLN + Clark–West + MCS replace Wilcoxon/Friedman; MASE and anchor-tercile strata added; survivorship promoted to its own section as the declared estimand. | Reasons in §14. Legitimate because TEST had not been read and no prediction existed — which is what pre-registering bought. Cost: the backward eligibility rule drops TEST from 300 to 280 players (7,566→7,138 pairs overall), with power effectively unchanged at ~0.17 SD. The player→split assignment from `e65c3e0` is preserved; only pair eligibility tightened, so no reassignment could be informed by anything learned since. |

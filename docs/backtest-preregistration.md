@@ -326,14 +326,80 @@ feature as more than a convenience.
 
 ### Q3 — best settings
 
-Grid on TUNE only. `k ∈ {3,5,8,10,15}` for the two k-NN methods;
-`ε ∈ {0.3,0.5,0.75,1.0,1.5}` for the radius method; `min_support ∈ {1,2,3}` for
-all three; `m ∈ {0,1,2,4,8}` for A2. Select by primary-endpoint MAE.
+Grid on TUNE only. `k ∈ {3,5,8,10,15,25,40,60,100}` for the two k-NN methods;
+`ε ∈ {0.3,0.5,0.75,1.0,1.5,2.0,3.0}` for the radius method;
+`min_support ∈ {1,2,3}` for all three; `m ∈ {0,1,2,4,8}` for A2. Select by
+primary-endpoint MAE.
+
+The `k` and `ε` grids were extended past their pre-registered tops of 15 and
+1.5 because accuracy was still improving at the boundary, so the original grid
+could not locate an optimum (deviation logged). Large `k` is not a throwaway:
+as `k` approaches the pool size the method converges on the league average, so
+*where the curve flattens measures how much the similarity structure
+contributes*. The grid is not extended further than 100, because the asymptote
+it is approaching is the `league` arm, which is already in the design as its
+own cell.
+
+**`min_support` is not chosen by MAE**, because MAE cannot see it.
+`min_support` only truncates the path; it never reweights a step. So on any
+cell that two settings both answer, they answer *identically* — and holding the
+cell set fixed, which is what makes the accuracy comparison fair, removes every
+cell where it could have mattered. Measured differences are exactly zero to six
+decimal places. It is a coverage knob, and is set to the strongest evidence
+requirement that still clears the coverage floor.
+
+**`m` gets no tie-break.** It belongs to the benchmark the methods are being
+asked to beat, so any rule nudging it away from its best setting hands the
+methods an advantage they did not earn. The one-standard-error rule guards
+against overfitting a claim; no claim is being made on the benchmark's behalf.
+The benchmark is simply given its strongest configuration.
+
+**Coverage gate.** Settings differ enormously in how often they answer at all —
+measured on TUNE, coverage of primary-endpoint cells runs from 1.4%
+(`ε = 0.3, min_support = 3`) to 100% (`k = 15, min_support = 1`). Selecting on
+raw MAE would therefore reward settings that decline the hard cases, which is
+the §7 problem reappearing inside the tuning step. So:
+
+- A setting is **selectable** only if it produces a value for **≥ 80%** of
+  primary-endpoint cells. This disqualifies a setting for refusing to answer,
+  which is the honest ground, rather than for a flattering MAE computed on an
+  easy subsample.
+- Among a method's selectable settings, MAE is computed on the **intersection**
+  of cells all of them attempt, so coverage is held fixed while the setting
+  varies.
+
+The 80% threshold was chosen after inspecting TUNE coverage, which is what TUNE
+is for, and before computing any loss.
+
+**What is tuned against what.** `k` and `min_support` are tuned on the **A1**
+arm — the shipped configuration — and the chosen values are then applied
+unchanged to the A2 arms. Holding matcher settings constant across anchor arms
+is required for §8's Q4 to mean anything: tuning them separately per anchor
+would confound the anchor main effect with a different `k`. The shrinkage
+constant `m` is tuned on the **Marcel** arm (A2 × `league`), since it belongs to
+the benchmark rather than to any method.
 
 Ties are broken by the **one-standard-error rule**: among settings within one
-cluster-bootstrap standard error of the best, take the most conservative
-(larger `min_support`, smaller `k`, larger `m`). This is the standard guard
-against selecting a grid maximum that is mostly noise.
+cluster-bootstrap standard error of the best, take the most conservative —
+smaller `k`, smaller `ε`, these being the weaker claim about how far the pool
+can be smoothed. This is the standard guard against selecting a grid maximum
+that is mostly noise.
+
+### Settings chosen on TUNE
+
+Committed to `data/backtest/settings.json`. TEST has not been read.
+
+| arm | setting | TUNE MAE | best on grid |
+|---|---|---|---|
+| standard | `k=40, min_support=3` | 1.9169 | 1.8974 at `k=100` |
+| centroid | `k=40, min_support=3` | 1.9181 | 1.8976 at `k=100` |
+| epsilon | `ε=1.5, min_support=3` | 1.8851 | 1.8718 at `ε=3.0` |
+| Marcel | `m=4` | 1.7032 | 1.7032 |
+
+For all three methods MAE falls monotonically in `k` or `ε` across the whole
+extended grid — standard runs 2.3501 at `k=3` down to 1.8974 at `k=100` — and
+the one-standard-error rule lands at an interior value in each case, so Q3 has
+an answer despite the raw optimum sitting at the boundary.
 
 ---
 
@@ -470,5 +536,9 @@ the affected result is reported.
 | date | deviation | reason |
 |---|---|---|
 | 2026-11-29 | §3 eligibility counts corrected: h=1 13,473→11,406 pairs, h=3 9,371→7,566, h=5 6,190→4,892. Reserve 786→518. | The original table came from a scratch probe that derived pair counts from career length, which assumes seasons are contiguous. They are not: career year counts from the true debut, so a missed season leaves a gap, and §3's own gap rule disqualifies pairs spanning one. The implemented builder enforces that rule; the table did not. No design parameter changed, and the correction preceded any prediction. |
+| 2026-11-30 | `k` grid extended from top 15 to top 100; `ε` grid from 1.5 to 3.0. | The pre-registered grids put their optimum at the boundary — MAE was still falling at `k=15` and `ε=1.5` — so they could not answer Q3 at all, and reporting `k=15` as "optimal" would have been an artifact of where the grid stopped. Extended on TUNE only, before TEST was read. Not extended beyond 100 because the asymptote being approached is the `league` arm, already in the design as its own cell. |
+| 2026-11-30 | `min_support` removed from MAE-based selection; set instead to the largest value clearing the coverage floor. | `min_support` only truncates the path, never reweights a step, so two settings that both answer a cell answer it identically. Fixing the cell set — required for a fair accuracy comparison — deletes every cell where it could matter, and the measured MAE differences are exactly zero to six decimals. Selecting it by MAE was therefore selecting on noise-free ties, i.e. arbitrary. |
+| 2026-11-30 | One-standard-error tie-break removed for `m`; the benchmark takes its MAE-minimising setting. | The original rule called "larger `m`" conservative, and on the first run it duly selected `m=8` (MAE 1.7400) over the optimum `m=4` (1.7032). But `m` parameterises the benchmark the methods must beat, so weakening it inflates the methods' apparent edge — the opposite of conservative. The one-standard-error rule exists to avoid overfitting a claim, and no claim is being made on the benchmark's behalf. |
+| 2026-11-30 | §8 Q3 extended with a coverage gate (selectable settings must attempt ≥80% of primary-endpoint cells; MAE compared on the intersection of selectable settings), and with an explicit statement that `k`/`min_support` are tuned on A1 and reused for A2 while `m` is tuned on the Marcel arm. | Revision 2 said only "select by primary-endpoint MAE", which is underspecified in a way that would have mattered. TUNE coverage runs from 1.4% to 100% across the grid, so raw-MAE selection would have rewarded settings for declining hard cases — the §7 problem recurring inside tuning. Separately, tuning matcher settings independently per anchor arm would have confounded Q4's anchor main effect with a different `k`. The 80% threshold was set after inspecting TUNE coverage, which is TUNE's purpose, and before any loss was computed. |
 | 2026-11-29 | §7 clarified: common support is taken over the ten arms *at the Q3-chosen settings*, not over every point of the tuning grid. | A clarification of an ambiguity, not a design change — the analysis order in §13 already implied it. Flagged because the two readings differ enormously: measured on TUNE, `ε = 0.3` leaves the median pair with zero neighbors, so intersecting across the whole grid would have left almost nothing to score. Recorded before any scoring was run. |
 | 2026-11-29 | **Revision 2**, a substantive redesign: Marcel replaces the league-average aging curve as primary benchmark; the anchor becomes a treatment arm giving a 2×5 factorial; DM/HLN + Clark–West + MCS replace Wilcoxon/Friedman; MASE and anchor-tercile strata added; survivorship promoted to its own section as the declared estimand. | Reasons in §14. Legitimate because TEST had not been read and no prediction existed — which is what pre-registering bought. Cost: the backward eligibility rule drops TEST from 300 to 280 players (7,566→7,138 pairs overall), with power effectively unchanged at ~0.17 SD. The player→split assignment from `e65c3e0` is preserved; only pair eligibility tightened, so no reassignment could be informed by anything learned since. |

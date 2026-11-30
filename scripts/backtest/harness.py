@@ -45,8 +45,15 @@ from nba_age_curve.similarity import (
 METRIC = "ws"
 
 HORIZONS = (1, 2, 3, 4, 5)
-K_GRID = (3, 5, 8, 10, 15)
-EPS_GRID = (0.3, 0.5, 0.75, 1.0, 1.5)
+
+#: Extended past the pre-registered top of 15 because accuracy was still
+#: improving at the boundary, so the original grid could not locate an optimum
+#: at all -- see the deviation log. Large k is not a throwaway: as k approaches
+#: the pool size the method converges on the league average, so where the curve
+#: flattens is itself the measurement of how much the similarity structure is
+#: contributing.
+K_GRID = (3, 5, 8, 10, 15, 25, 40, 60, 100)
+EPS_GRID = (0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0)
 MIN_SUPPORT_GRID = (1, 2, 3)
 
 #: Shrinkage constants for the Marcel anchor, in season-equivalents.

@@ -1,0 +1,86 @@
+{
+  "metric": "ws",
+  "coverage_floor": 0.8,
+  "methods": {
+    "standard": {
+      "k": 40,
+      "epsilon": -1.0,
+      "min_support": 3,
+      "tune_mae": 1.9168757603452256,
+      "tune_mae_best": 1.8973943499943122,
+      "best_setting": 100.0,
+      "optimum_at_grid_boundary": true,
+      "bootstrap_se": 0.04030996966425016,
+      "n_within_1se": 3,
+      "n_selectable": 25,
+      "n_common_cells": 4238,
+      "mae_by_setting": {
+        "3": 2.3501,
+        "5": 2.2043,
+        "8": 2.0899,
+        "10": 2.0519,
+        "15": 1.9982,
+        "25": 1.9451,
+        "40": 1.9169,
+        "60": 1.9104,
+        "100": 1.8974
+      }
+    },
+    "centroid": {
+      "k": 40,
+      "epsilon": -1.0,
+      "min_support": 3,
+      "tune_mae": 1.9180904551253695,
+      "tune_mae_best": 1.8976356385339708,
+      "best_setting": 100.0,
+      "optimum_at_grid_boundary": true,
+      "bootstrap_se": 0.040220894073288056,
+      "n_within_1se": 3,
+      "n_selectable": 24,
+      "n_common_cells": 4267,
+      "mae_by_setting": {
+        "3": 2.3484,
+        "5": 2.1792,
+        "8": 2.0718,
+        "10": 2.0395,
+        "15": 1.9822,
+        "25": 1.9387,
+        "40": 1.9181,
+        "60": 1.9085,
+        "100": 1.8976
+      }
+    },
+    "epsilon": {
+      "k": -1,
+      "epsilon": 1.5,
+      "min_support": 3,
+      "tune_mae": 1.8851270281864458,
+      "tune_mae_best": 1.8718375399171787,
+      "best_setting": 3.0,
+      "optimum_at_grid_boundary": true,
+      "bootstrap_se": 0.04045226743266313,
+      "n_within_1se": 3,
+      "n_selectable": 15,
+      "n_common_cells": 4169,
+      "mae_by_setting": {
+        "0.75": 2.0346,
+        "1": 1.9432,
+        "1.5": 1.8851,
+        "2": 1.8736,
+        "3": 1.8718
+      }
+    }
+  },
+  "marcel": {
+    "m": 4,
+    "tune_mae": 1.703218189732596,
+    "bootstrap_se": 0.03684121150131011,
+    "mae_by_m": {
+      "0": 1.7468,
+      "1": 1.72,
+      "2": 1.7066,
+      "4": 1.7032,
+      "8": 1.74
+    }
+  }
+}

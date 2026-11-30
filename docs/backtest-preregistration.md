@@ -237,7 +237,11 @@ have and it costs nothing to answer.
 ## 7. Common support
 
 Score only those `(player, cutoff, h)` cells where **all ten arms** produce a
-value.
+value, where the ten arms are those at the **settings chosen in Q3** — not
+across the whole tuning grid. This matters a great deal: at `ε = 0.3` the median
+pair has *no* neighbors at all, so intersecting over every grid point would
+annihilate the sample. Common support is applied once, after tuning, at the
+chosen settings.
 
 This matters more than it looks. ε-neighborhood returns nothing when the radius
 is empty, and every method truncates its path once too few comparison players
@@ -466,4 +470,5 @@ the affected result is reported.
 | date | deviation | reason |
 |---|---|---|
 | 2026-11-29 | §3 eligibility counts corrected: h=1 13,473→11,406 pairs, h=3 9,371→7,566, h=5 6,190→4,892. Reserve 786→518. | The original table came from a scratch probe that derived pair counts from career length, which assumes seasons are contiguous. They are not: career year counts from the true debut, so a missed season leaves a gap, and §3's own gap rule disqualifies pairs spanning one. The implemented builder enforces that rule; the table did not. No design parameter changed, and the correction preceded any prediction. |
+| 2026-11-29 | §7 clarified: common support is taken over the ten arms *at the Q3-chosen settings*, not over every point of the tuning grid. | A clarification of an ambiguity, not a design change — the analysis order in §13 already implied it. Flagged because the two readings differ enormously: measured on TUNE, `ε = 0.3` leaves the median pair with zero neighbors, so intersecting across the whole grid would have left almost nothing to score. Recorded before any scoring was run. |
 | 2026-11-29 | **Revision 2**, a substantive redesign: Marcel replaces the league-average aging curve as primary benchmark; the anchor becomes a treatment arm giving a 2×5 factorial; DM/HLN + Clark–West + MCS replace Wilcoxon/Friedman; MASE and anchor-tercile strata added; survivorship promoted to its own section as the declared estimand. | Reasons in §14. Legitimate because TEST had not been read and no prediction existed — which is what pre-registering bought. Cost: the backward eligibility rule drops TEST from 300 to 280 players (7,566→7,138 pairs overall), with power effectively unchanged at ~0.17 SD. The player→split assignment from `e65c3e0` is preserved; only pair eligibility tightened, so no reassignment could be informed by anything learned since. |

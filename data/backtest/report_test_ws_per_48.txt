@@ -1,0 +1,135 @@
+NOTE: settings were tuned on ws and are reused unchanged for ws_per_48
+TEST / ws_per_48: 280 players, 722 pairs
+
+Arms at the frozen settings:
+  A1:zero          m=-1  --        min_support=-1
+  A1:league        m=-1  --        min_support=-1
+  A1:standard      m=-1  k=40      min_support=3
+  A1:centroid      m=-1  k=40      min_support=3
+  A1:epsilon       m=-1  eps=1.5   min_support=3
+  A2:zero          m=4   --        min_support=-1
+  A2:league        m=4   --        min_support=-1
+  A2:standard      m=4   k=40      min_support=3
+  A2:centroid      m=4   k=40      min_support=3
+  A2:epsilon       m=4   eps=1.5   min_support=3
+
+Step 5: attempt rates before intersection
+  A1:zero           3096/3096 = 100.0%
+  A1:league         3096/3096 = 100.0%
+  A2:zero           3096/3096 = 100.0%
+  A2:league         3096/3096 = 100.0%
+  A1:centroid       3093/3096 =  99.9%
+  A2:centroid       3093/3096 =  99.9%
+  A1:standard       3092/3096 =  99.9%
+  A2:standard       3092/3096 =  99.9%
+  A1:epsilon        3062/3096 =  98.9%
+  A2:epsilon        3062/3096 =  98.9%
+  common support: 3058 cells over h=1..5, 2147 on the primary window
+  primary endpoint computed on 279 players
+
+Q1  three shipped methods vs A2:league, one-sided DM, Holm at alpha=0.05
+  benchmark MAE 0.0418 on 279 players
+  A1:standard      MAE 0.0460  diff=+0.0043 se=0.0010 t=+4.461 p=1 n=279
+  A1:centroid      MAE 0.0461  diff=+0.0044 se=0.0010 t=+4.496 p=1 n=279
+  A1:epsilon       MAE 0.0452  diff=+0.0034 se=0.0009 t=+3.755 p=0.9999 n=279
+
+  Holm-adjusted:
+    A1:epsilon       p_raw=0.9999  p_holm=1  fail to reject
+    A1:standard      p_raw=1  p_holm=1  fail to reject
+    A1:centroid      p_raw=1  p_holm=1  fail to reject
+
+  MAE difference vs benchmark (negative favours the method):
+  A1:standard                        +0.0043  [+0.0024, +0.0062]
+  A1:centroid                        +0.0044  [+0.0025, +0.0063]
+  A1:epsilon                         +0.0034  [+0.0016, +0.0052]
+
+  No shipped method beats the benchmark. Q2 is then a question about relative
+  standing among arms none of which has cleared the bar, and is reported as such.
+
+Q4  marginal effects on player-level MAE (negative = improvement)
+  anchor  (A2 - A1)                  -0.0032  [-0.0049, -0.0015]
+  matcher (methods - league)         +0.0010  [+0.0004, +0.0015]
+  interaction (matcher|A2 - |A1)     +0.0005  [-0.0000, +0.0010]
+    matcher within A1                +0.0007  [+0.0001, +0.0014]
+    matcher within A2                +0.0012  [+0.0006, +0.0018]
+
+  The anchor effect is the larger of the two, so the recommendation is
+  architectural: change what the projection departs from, not how it finds comps.
+
+Q2  model confidence set over 10 arms, alpha=0.1
+  A2:league        MAE 0.0418  p=0.704  IN
+  A2:epsilon       MAE 0.0419  p=0.704  IN
+  A2:zero          MAE 0.0421  p=0.704  IN
+  A2:centroid      MAE 0.0434  p=0.001  out
+  A2:standard      MAE 0.0435  p=0.000  out
+  A1:league        MAE 0.0450  p=0.000  out
+  A1:epsilon       MAE 0.0452  p=0.000  out
+  A1:standard      MAE 0.0460  p=0.000  out
+  A1:centroid      MAE 0.0461  p=0.000  out
+  A1:zero          MAE 0.0462  p=0.000  out
+
+  3 arms cannot be separated. The answer to 'which is best' is
+  that the data cannot say; no point ranking is reported outside the set.
+
+Clark-West on MSE, nested delta-source contrasts (positive = the matcher carries information)
+  A1: league -> standard       diff=+0.0000 se=0.0001 t=+0.692 p=0.2449 n=279
+  A1: league -> centroid       diff=+0.0001 se=0.0001 t=+0.798 p=0.2127 n=279
+  A1: league -> epsilon        diff=+0.0001 se=0.0000 t=+1.959 p=0.02556 n=279
+  A2: league -> standard       diff=+0.0000 se=0.0001 t=+0.321 p=0.3741 n=279
+  A2: league -> centroid       diff=+0.0000 se=0.0001 t=+0.634 p=0.2631 n=279
+  A2: league -> epsilon        diff=+0.0001 se=0.0000 t=+1.858 p=0.03213 n=279
+
+Secondary: MAE by horizon
+  arm                  h=1    h=2    h=3    h=4    h=5  
+  players               279    279    279    237    209 
+  A1:zero             0.040  0.045  0.053  0.058  0.058 
+  A1:league           0.040  0.044  0.051  0.055  0.055 
+  A1:standard         0.040  0.045  0.052  0.058  0.059 
+  A1:centroid         0.041  0.046  0.052  0.058  0.059 
+  A1:epsilon          0.040  0.045  0.051  0.056  0.057 
+  A2:zero             0.037  0.041  0.048  0.052  0.049 
+  A2:league           0.037  0.041  0.047  0.052  0.052 
+  A2:standard         0.038  0.043  0.049  0.055  0.055 
+  A2:centroid         0.038  0.043  0.049  0.055  0.055 
+  A2:epsilon          0.038  0.042  0.047  0.053  0.052 
+
+Secondary: MSE on the primary window
+  A2:league        0.0045
+  A2:epsilon       0.0045
+  A2:zero          0.0046
+  A2:centroid      0.0047
+  A2:standard      0.0047
+  A1:league        0.0052
+  A1:epsilon       0.0052
+  A1:centroid      0.0054
+  A1:zero          0.0054
+  A1:standard      0.0054
+
+Secondary: MASE (own mean |delta| as scale)
+  A2:league        1.6099
+  A2:epsilon       1.6125
+  A2:standard      1.6611
+  A2:zero          1.6731
+  A2:centroid      1.6742
+  A1:league        1.7475
+  A1:epsilon       1.7833
+  A1:standard      1.8184
+  A1:centroid      1.8356
+  A1:zero          1.8919
+  0 pairs had a zero scale and took the pooled median
+
+Secondary: MAE by anchor tercile (A1 base)
+  arm                   low     mid    high
+  players              148     167     134 
+  A1:zero             0.047  0.044  0.047 
+  A1:league           0.050  0.042  0.042 
+  A1:standard         0.051  0.044  0.043 
+  A1:centroid         0.051  0.043  0.044 
+  A1:epsilon          0.050  0.042  0.043 
+  A2:zero             0.043  0.041  0.038 
+  A2:league           0.043  0.039  0.039 
+  A2:standard         0.044  0.041  0.041 
+  A2:centroid         0.044  0.041  0.041 
+  A2:epsilon          0.043  0.039  0.039 
+
+wrote data/backtest/results_test_ws_per_48.json
